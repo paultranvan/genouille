@@ -59,6 +59,24 @@ The debug build is signed with the machine's debug key. Android refuses to
 update an installed app with a build signed by another key: back up the data
 from the settings screen before switching machines or moving to a release key.
 
+## Release
+
+Every push to `master` and every pull request is linted, tested and built
+(`.github/workflows/ci.yml`).
+
+Pushing a version tag builds the release APK, signs it and publishes it as a
+GitHub release, from where the phone downloads it
+(`.github/workflows/deploy.yml`):
+
+```bash
+npm version patch -m "release: %s"   # bumps package.json, commits, tags vX.Y.Z
+git push --follow-tags
+```
+
+`package.json` is the only place the version is written: Gradle reads it, and
+the workflow refuses a tag that disagrees with it. The signing key comes from
+the `ANDROID_*` repository secrets listed at the top of the workflow.
+
 ## How the reminders work
 
 `planReminders` (`src/domain/reminders.ts`) lists the reminders of the next

@@ -1,0 +1,149 @@
+# Builds the signed release APK of a version and publishes it as a GitHub
+# release, from where the phone downloads it.
+#
+# Triggers:
+#   - pushing a tag like v0.2.0 (the usual path, see "Release" in the README)
+#   - a manual run from the Actions tab, to rebuild an existing tag
+#
+# The signing key comes from four repository secrets
+# (Settings → Secrets and variables → Actions):
+#   ANDROID_KEYSTORE_BASE64    base64 of the release keystore
+#   ANDROID_KEYSTORE_PASSWORD  store password
+#   ANDROID_KEY_ALIAS          key alias
+#   ANDROID_KEY_PASSWORD       key password
+# Android only updates an installed app with a build signed by the same key:
+# losing the keystore means uninstalling the app, so keep a copy of it.
+name: Deploy APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build, like v0.2.0
+        required: true
+
+# Publishing the release is the only write this job does.
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          # Don't leave the write-scoped token in .git/config for later steps
+          # (npm install scripts, Gradle plugins) to read. The publish step
+          # gets it explicitly through GH_TOKEN.
+          persist-credentials: false
+
+      - name: Check the tag against package.json
+        id: ver
+        env:
+          # Passed through the environment, never interpolated into the script:
+          # a tag name or a dispatch input is text someone else chose, and
+          # `${{ }}` inside `run:` would paste it in as shell source.
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a version tag (vMAJOR.MINOR.PATCH)"; exit 1
+          fi
+          # Gradle and the settings screen both read the version from
+          # package.json: a tag that disagrees would mislabel the APK.
+          VERSION="$(jq -r .version package.json)"
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match version $VERSION in package.json"; exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check the signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::The ANDROID_* signing secrets are not set on this repository"; exit 1
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test:run
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Setup JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Sync Capacitor android project
+        run: npx cap sync android
+
+      - name: Decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Verify the APK signature
+        id: apk
+        env:
+          VERSION: ${{ steps.ver.outputs.name }}
+        run: |
+          APK="genouille-$VERSION.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          # minSdk is 26, so the APK carries no v1 (JAR) signature to look for
+          # in the archive: apksigner is the only reliable check. It also
+          # prints the certificate digest, to compare from one release to the
+          # next.
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$APKSIGNER" verify --print-certs "$APK"
+          echo "file=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Needed because checkout does not persist credentials for gh to
+          # infer the repository from.
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.name }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --verify-tag --title "Genouille $VERSION" --generate-notes
+          fi
