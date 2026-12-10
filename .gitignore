@@ -1,0 +1,18 @@
+node_modules
+dist
+*.local
+*.log
+.DS_Store
+
+# Icon build intermediates: only the SVG sources in resources/ are committed
+resources/*.png
+
+# Android signing keys must never be committed
+*.keystore
+*.jks
+
+# Agent session worktrees: full copies of the repo
+/.claude/worktrees/
+
+# Browser automation output (screenshots, snapshots)
+/.playwright-mcp/
