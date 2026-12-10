@@ -7,14 +7,19 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// package.json is the only place the version is written. The version code is
+// derived from it (1.2.3 gives 10203), so each release installs over the last.
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version
+def (versionMajor, versionMinor, versionPatch) = appVersion.tokenize('.-+').take(3).collect { it.toInteger() }
+
 android {
     namespace = "com.paultranvan.genouille"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.paultranvan.genouille"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "0.1.0"
+        versionCode versionMajor * 10000 + versionMinor * 100 + versionPatch
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
