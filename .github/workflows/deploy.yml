@@ -1,18 +1,36 @@
-# Builds the signed release APK of a version and publishes it as a GitHub
-# release, from where the phone downloads it.
+# Builds the signed release APK of a version and delivers it:
+#   - to the "testers" group of Firebase App Distribution, which reaches the
+#     phone through the Firebase App Tester app
+#   - as a GitHub release, which keeps every APK that was shipped
 #
 # Triggers:
 #   - pushing a tag like v0.2.0 (the usual path, see "Release" in the README)
 #   - a manual run from the Actions tab, to rebuild an existing tag
 #
-# The signing key comes from four repository secrets
-# (Settings → Secrets and variables → Actions):
-#   ANDROID_KEYSTORE_BASE64    base64 of the release keystore
-#   ANDROID_KEYSTORE_PASSWORD  store password
-#   ANDROID_KEY_ALIAS          key alias
-#   ANDROID_KEY_PASSWORD       key password
-# Android only updates an installed app with a build signed by the same key:
-# losing the keystore means uninstalling the app, so keep a copy of it.
+# One-time setup
+# --------------
+# 1. Firebase Android app (gives the App ID):
+#      - https://console.firebase.google.com → a project → Add app → Android.
+#      - Android package name: com.paultranvan.genouille (must match exactly).
+#      - google-services.json is not needed: the App ID is enough. It looks
+#        like 1:1234567890:android:abc0123456789.
+#      - Open App Distribution for that app and press "Get started": the
+#        upload is refused until this is done.
+#      - The project needs a tester group whose alias is "testers" (matches
+#        TESTER_GROUP below), with the testers' emails in it.
+#
+# 2. CI token: `npx firebase-tools login:ci` opens a browser and prints a
+#    token. It is per user and works for all of that user's projects.
+#
+# 3. Repository secrets (Settings → Secrets and variables → Actions):
+#      FIREBASE_APP_ID            the App ID from step 1
+#      FIREBASE_TOKEN             the token from step 2
+#      ANDROID_KEYSTORE_BASE64    base64 of the release keystore
+#      ANDROID_KEYSTORE_PASSWORD  store password
+#      ANDROID_KEY_ALIAS          key alias
+#      ANDROID_KEY_PASSWORD       key password
+#    Android only updates an installed app with a build signed by the same
+#    key: losing the keystore means uninstalling the app, so keep a copy of it.
 name: Deploy APK
 
 on:
@@ -25,13 +43,20 @@ on:
         description: Existing version tag to build, like v0.2.0
         required: true
 
-# Publishing the release is the only write this job does.
+# Publishing the GitHub release is the only write this job does.
 permissions:
   contents: write
 
 concurrency:
   group: deploy-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  TESTER_GROUP: testers
+  # Pinned so that a compromised or broken firebase-tools release cannot run in
+  # a job that holds the signing keystore and the Firebase token. Bump
+  # deliberately.
+  FIREBASE_TOOLS_VERSION: 15.35.0
 
 jobs:
   apk:
@@ -42,6 +67,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          # The release notes list the commits since the previous tag.
+          fetch-depth: 0
           # Don't leave the write-scoped token in .git/config for later steps
           # (npm install scripts, Gradle plugins) to read. The publish step
           # gets it explicitly through GH_TOKEN.
@@ -67,13 +94,36 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Check the signing secrets
+      # Before the long build, so that a missing secret costs seconds.
+      - name: Check the secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::The ANDROID_* signing secrets are not set on this repository"; exit 1
-          fi
+          MISSING=0
+          for NAME in ANDROID_KEYSTORE_BASE64 FIREBASE_APP_ID FIREBASE_TOKEN; do
+            if [ -z "${!NAME}" ]; then
+              echo "::error::The $NAME secret is not set on this repository"; MISSING=1
+            fi
+          done
+          exit "$MISSING"
+
+      - name: Write the release notes
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.name }}
+        run: |
+          # Commit subjects since the previous version tag; all of them for the
+          # first release.
+          PREVIOUS="$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2> /dev/null || true)"
+          {
+            echo "Genouille $VERSION"
+            echo
+            git log --no-merges --pretty='- %s' ${PREVIOUS:+"$PREVIOUS.."}"$TAG" \
+              | grep -v '^- release: ' | head -n 30 || true
+          } > "$RUNNER_TEMP/release-notes.txt"
+          cat "$RUNNER_TEMP/release-notes.txt"
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -132,6 +182,7 @@ jobs:
           "$APKSIGNER" verify --print-certs "$APK"
           echo "file=$APK" >> "$GITHUB_OUTPUT"
 
+      # First, so that the APK is kept even when Firebase refuses the upload.
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -145,5 +196,19 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
           else
-            gh release create "$TAG" "$APK" --verify-tag --title "Genouille $VERSION" --generate-notes
+            gh release create "$TAG" "$APK" --verify-tag --title "Genouille $VERSION" \
+              --notes-file "$RUNNER_TEMP/release-notes.txt"
           fi
+
+      - name: Distribute to Firebase App Distribution
+        env:
+          # firebase-tools reads FIREBASE_TOKEN from the environment, so it is
+          # not passed as --token (argv is visible to every process on the box).
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          npx -y "firebase-tools@$FIREBASE_TOOLS_VERSION" appdistribution:distribute "$APK" \
+            --app "$FIREBASE_APP_ID" \
+            --groups "$TESTER_GROUP" \
+            --release-notes-file "$RUNNER_TEMP/release-notes.txt"

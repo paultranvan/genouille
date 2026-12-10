@@ -64,8 +64,9 @@ from the settings screen before switching machines or moving to a release key.
 Every push to `master` and every pull request is linted, tested and built
 (`.github/workflows/ci.yml`).
 
-Pushing a version tag builds the release APK, signs it and publishes it as a
-GitHub release, from where the phone downloads it
+Pushing a version tag builds the release APK, signs it and sends it to the
+testers through Firebase App Distribution: the phone gets it in the Firebase App
+Tester app. The APK is also kept as a GitHub release
 (`.github/workflows/deploy.yml`):
 
 ```bash
@@ -74,8 +75,9 @@ git push --follow-tags
 ```
 
 `package.json` is the only place the version is written: Gradle reads it, and
-the workflow refuses a tag that disagrees with it. The signing key comes from
-the `ANDROID_*` repository secrets listed at the top of the workflow.
+the workflow refuses a tag that disagrees with it. The signing key and the
+Firebase credentials come from repository secrets; the top of the workflow
+lists them and the one-time Firebase setup.
 
 ## How the reminders work
 
