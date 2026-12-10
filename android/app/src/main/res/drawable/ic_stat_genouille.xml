@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon of the reminders: Genouille's head. Android only keeps the
+     shape (alpha) and tints it, so everything is drawn in white. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Head, with the smile cut out. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M2.8,14.6a9.2,6.6 0 1,0 18.4,0a9.2,6.6 0 1,0 -18.4,0zM7.4,14.9Q12,19.6 16.6,14.9Q12,17.3 7.4,14.9z" />
+    <!-- Eyes, with the pupils cut out. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M3.5,7.4a3.7,3.7 0 1,0 7.4,0a3.7,3.7 0 1,0 -7.4,0zM5.8,7.2a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M13.1,7.4a3.7,3.7 0 1,0 7.4,0a3.7,3.7 0 1,0 -7.4,0zM15.4,7.2a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0z" />
+</vector>
