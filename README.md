@@ -3,6 +3,8 @@
 A knee rehabilitation companion for Android. _Genou_ + _grenouille_: a frog keeps
 an eye on the knee.
 
+![The today screen, the celebration of a new flexion record, and the progress charts](docs/screenshot.png)
+
 - **Log sessions**: exercise type and duration, plus two optional measures, the
   flexion angle and the foot-to-hip distance at maximum flexion, lying down.
 - **Guilt-trip reminders** at 12:00 and 20:00 when nothing was logged that day.
