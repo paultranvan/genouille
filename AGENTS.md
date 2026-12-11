@@ -45,3 +45,18 @@ prefix Gradle and `cap` commands with `mise exec --`.
   call the plugin's `schedule`/`cancel` from anywhere else.
 - A change in `android/app/src/main/AndroidManifest.xml` permissions affects
   whether reminders are exact; check the merged manifest after such a change.
+
+## Releases
+
+- The version is written in `package.json` only. Gradle derives the Android
+  version name and code from it, and the deploy workflow refuses a tag that
+  disagrees: bump with `npm version`, never by editing `build.gradle`.
+- Never create a new signing key. Android refuses an update signed by another
+  key, so a new key means uninstalling the app on the phone.
+- The release build is minified by R8 and the debug build is not. After a change
+  to a Capacitor plugin, to the manifest or to ProGuard rules, run
+  `assembleRelease` and start that APK, not only the debug one.
+- minSdk is 26, so the APK has no v1 (JAR) signature: check a signature with
+  `apksigner verify`, not by looking for `META-INF/*.RSA` in the archive.
+- Secrets reach the workflow through the environment and stdin only. Never echo
+  one, pass one on a command line, or write one to a file in the repository.

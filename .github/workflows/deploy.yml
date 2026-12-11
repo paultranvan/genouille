@@ -14,13 +14,20 @@
 #      - Android package name: com.paultranvan.genouille (must match exactly).
 #      - google-services.json is not needed: the App ID is enough. It looks
 #        like 1:1234567890:android:abc0123456789.
-#      - Open App Distribution for that app and press "Get started": the
-#        upload is refused until this is done.
 #      - The project needs a tester group whose alias is "testers" (matches
-#        TESTER_GROUP below), with the testers' emails in it.
+#        TESTER_GROUP below), with the testers' emails in it. From the CLI:
+#          npx firebase-tools appdistribution:groups:create Testers testers --project <id>
+#          npx firebase-tools appdistribution:testers:add --group-alias testers --project <id> <email>
+#      - If the upload fails with "App Distribution could not find your app",
+#        open App Distribution for that app in the console and press "Get
+#        started".
 #
 # 2. CI token: `npx firebase-tools login:ci` opens a browser and prints a
 #    token. It is per user and works for all of that user's projects.
+#    firebase-tools announces that these tokens will stop working in a future
+#    major version, in favour of a service account key in
+#    GOOGLE_APPLICATION_CREDENTIALS: check this before raising
+#    FIREBASE_TOOLS_VERSION below.
 #
 # 3. Repository secrets (Settings → Secrets and variables → Actions):
 #      FIREBASE_APP_ID            the App ID from step 1
@@ -31,6 +38,13 @@
 #      ANDROID_KEY_PASSWORD       key password
 #    Android only updates an installed app with a build signed by the same
 #    key: losing the keystore means uninstalling the app, so keep a copy of it.
+#    To create one:
+#      keytool -genkeypair -keystore release.keystore -storetype PKCS12 \
+#        -alias <alias> -keyalg RSA -keysize 2048 -validity 10000
+#      base64 -w0 release.keystore   # value for ANDROID_KEYSTORE_BASE64
+#
+# Reading the logs: GitHub masks every occurrence of a secret's value. The key
+# alias is the app's name, so the logs show *** wherever that name appears.
 name: Deploy APK
 
 on:
